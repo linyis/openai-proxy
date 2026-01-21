@@ -1,26 +1,51 @@
+const OPENAI_BASE_URL = "https://api.openai.com";
+
 export default {
-  async fetch(request, env, ctx) {
-    if (request.method !== "POST") {
-      return new Response("Only POST allowed", { status: 405 });
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const targetUrl = OPENAI_BASE_URL + url.pathname + url.search;
+
+    // CORS 預檢
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+        },
+      });
     }
 
-    const body = await request.json();
+    /**
+     * ⚠️ 關鍵：不要用 request.headers
+     * 只建立「必要的乾淨 headers」
+     */
+    const headers = new Headers();
+    headers.set("Authorization", `Bearer ${env.OPENAI_API_KEY}`);
+    headers.set("Content-Type", "application/json");
+    headers.set("Accept", "application/json");
 
-    const resp = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
+    // 只在需要 body 的方法讀 body
+    let body;
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      body = await request.text(); // 保留原始 JSON
+    }
+
+    const openaiRequest = new Request(targetUrl, {
+      method: request.method,
+      headers,
+      body,
     });
 
-    return new Response(resp.body, {
-      status: resp.status,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-      },
+    const response = await fetch(openaiRequest);
+
+    // 回傳 response（加 CORS）
+    const respHeaders = new Headers(response.headers);
+    respHeaders.set("Access-Control-Allow-Origin", "*");
+
+    return new Response(response.body, {
+      status: response.status,
+      headers: respHeaders,
     });
   },
 };
